@@ -184,6 +184,7 @@
   </div>
 </dialog>
 
+<script src="videos.js"></script>
 <script>
 const LS_KEY = "fasteng.v1";
 const PAGE = 60;
@@ -501,9 +502,7 @@ async function load(refresh) {
   const meta = document.getElementById("meta");
   meta.textContent = "영상 목록 불러오는 중… (처음 실행 땐 1분쯤 걸릴 수 있어요)";
   try {
-    const r = await fetch("/api/videos" + (refresh ? "?refresh=1" : ""));
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.message || `HTTP ${r.status}`);
+    const d = await fetchVideos(refresh);
     DATA = d;
     byId = new Map(d.videos.map(v => [v.id, v]));
     plById = new Map(d.playlists.map(p => [p.id, p]));
@@ -512,14 +511,32 @@ async function load(refresh) {
     document.getElementById("listSeries").innerHTML = `<option value="">모든 시리즈</option>` + opts;
     bindSettings();
     document.getElementById("notice").innerHTML = d.notice ? `<div class="notice">${esc(d.notice)}</div>` : "";
-    meta.innerHTML = `<a href="${esc(d.channel.url)}" target="_blank" rel="noopener">${esc(d.channel.title)}</a> 영상 ${d.total.toLocaleString()}개 · ${esc(d.fetched_at)} 기준 · <a href="#" id="refresh">새로고침</a>`;
-    document.getElementById("refresh").onclick = ev => { ev.preventDefault(); load(true); };
+    meta.innerHTML = `<a href="${esc(d.channel.url)}" target="_blank" rel="noopener">${esc(d.channel.title)}</a> 영상 ${d.total.toLocaleString()}개 · ${esc(d.fetched_at)} 기준` +
+      (d.static ? "" : ` · <a href="#" id="refresh">새로고침</a>`);
+    if (!d.static) document.getElementById("refresh").onclick = ev => { ev.preventDefault(); load(true); };
     render();
   } catch (err) {
     meta.textContent = "";
     document.getElementById("notice").innerHTML =
-      `<div class="notice error">영상 목록을 가져오지 못했습니다: ${esc(err.message)}<br>이 페이지는 <b>python fasteng_server.py</b> 로 연 주소(http://localhost:8003)에서 열어야 합니다.</div>`;
+      `<div class="notice error">영상 목록을 가져오지 못했습니다: ${esc(err.message)}</div>`;
   }
+}
+
+// 서버(fasteng_server.py)가 있으면 /api/videos, 없으면(GitHub Pages, 파일 더블클릭)
+// 같은 폴더의 videos.js 가 넣어 둔 window.FASTENG_VIDEOS 스냅샷을 쓴다.
+async function fetchVideos(refresh) {
+  if (location.protocol.startsWith("http")) {
+    try {
+      const r = await fetch("/api/videos" + (refresh ? "?refresh=1" : ""));
+      const isJson = (r.headers.get("content-type") || "").includes("json");
+      if (r.ok && isJson) return await r.json();
+      if (isJson && !window.FASTENG_VIDEOS) { const e = await r.json(); throw new Error(e.message || `HTTP ${r.status}`); }
+    } catch (err) {
+      if (!(err instanceof TypeError) || !window.FASTENG_VIDEOS) throw err;
+    }
+  }
+  if (window.FASTENG_VIDEOS) return window.FASTENG_VIDEOS;
+  throw new Error("videos.js 파일이 index.html 과 같은 폴더에 있어야 합니다.");
 }
 load(false);
 </script>
